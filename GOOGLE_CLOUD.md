@@ -39,11 +39,11 @@ Para rotar claves, crea una versión nueva del secreto y vuelve a desplegar con 
 ## Publicar una revisión
 
 ```bash
-go mod download
-go vet ./...
-go test ./...
+python -m pip install -r requirements-dev.txt
+python -m ruff check hobi tests
+python -m unittest discover -s tests
 export SECRET_VERSION=1
-export NVIDIA_MODEL=meta/llama-3.3-70b-instruct
+export NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
 ./scripts/deploy.sh
 ```
 

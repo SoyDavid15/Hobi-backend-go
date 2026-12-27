@@ -1,0 +1,1 @@
+"""Hobi daily challenges."""

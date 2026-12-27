@@ -11,5 +11,5 @@ gcloud run deploy hobi-backend \
   --project="$PROJECT_ID" --region="$REGION" --source=. \
   --service-account="$account" --allow-unauthenticated \
   --max-instances=3 --concurrency=20 --timeout=90s \
-  --set-env-vars="GOOGLE_CLOUD_PROJECT=$PROJECT_ID,NVIDIA_MODEL=${NVIDIA_MODEL:-meta/llama-3.3-70b-instruct}" \
+  --set-env-vars="GOOGLE_CLOUD_PROJECT=$PROJECT_ID,NVIDIA_MODEL=${NVIDIA_MODEL:-nvidia/nemotron-3.5-lightning-30b-a3b}" \
   --set-secrets="NVIDIA_API_KEYS=hobi-nim-keys:$SECRET_VERSION"
