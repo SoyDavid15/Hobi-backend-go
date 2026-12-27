@@ -1,0 +1,13 @@
+.git
+.env
+.env.*
+bin/
+/api
+*.test
+coverage.*
+*.log
+*.pem
+*.key
+*serviceAccount*.json
+*credentials*.json
+.firebase/
