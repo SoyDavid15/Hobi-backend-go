@@ -4,6 +4,7 @@ import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 from hashlib import sha256
+from uuid import UUID
 
 import httpx
 from fastapi import FastAPI, Request
@@ -12,10 +13,10 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse, Response
 
 from .config import Settings
-from .domain import ChallengeRequest, Problem
+from .domain import ChallengeRequest, CompletionRequest, Problem
 from .nvidia import Nvidia
 from .service import Daily
-from .storage import Firestore, Memory
+from .storage import Memory, Supabase
 
 MAX_BODY = 16384
 HEADERS = {
@@ -45,7 +46,7 @@ class Limits:
         self.counts[key] = count + 1
 
 
-def setup_store(settings: Settings, stack: AsyncExitStack):
+async def setup_store(settings: Settings, stack: AsyncExitStack):
     if not settings.production:
 
         async def local(token: str):
@@ -53,22 +54,32 @@ def setup_store(settings: Settings, stack: AsyncExitStack):
 
         return Memory(), local
 
-    import firebase_admin
-    from firebase_admin import auth, firestore_async
-
-    firebase = firebase_admin.initialize_app(
-        options={"projectId": settings.project, "httpTimeout": 5}
+    client = await stack.enter_async_context(
+        httpx.AsyncClient(
+            trust_env=False,
+            follow_redirects=False,
+            timeout=httpx.Timeout(4, connect=2, pool=2),
+            limits=httpx.Limits(max_connections=32, max_keepalive_connections=16),
+        )
     )
-    stack.callback(firebase_admin.delete_app, firebase)
-    db = firestore_async.client(app=firebase)
-    stack.callback(db.close)
 
     async def authenticate(token: str):
-        # The Admin SDK checks the signature, audience and issuer. Keep blocking certificate I/O off the event loop.
-        claims = await asyncio.to_thread(auth.verify_id_token, token, app=firebase)
-        return claims["uid"]
+        # Verify the actual session with this project's Auth service, not unverified JWT claims.
+        response = await client.get(
+            settings.supabase_url + "/auth/v1/user",
+            headers={
+                "apikey": settings.publishable_key,
+                "Authorization": "Bearer " + token,
+            },
+        )
+        if response.status_code != 200:
+            return None
+        user = response.json()
+        if user.get("role") != "authenticated" or user.get("is_anonymous"):
+            return None
+        return str(UUID(user["id"]))
 
-    return Firestore(db), authenticate
+    return Supabase(client, settings.supabase_url, settings.secret_key), authenticate
 
 
 @asynccontextmanager
@@ -76,7 +87,7 @@ async def lifespan(app: FastAPI):
     async with AsyncExitStack() as stack:
         try:
             settings = app.state.settings or Settings.load()
-            store, app.state.authenticate = setup_store(settings, stack)
+            store, app.state.authenticate = await setup_store(settings, stack)
             ai = None
             if settings.keys:
                 client = await stack.enter_async_context(
@@ -115,7 +126,7 @@ async def authorize(request: Request) -> str:
     return uid
 
 
-async def read_request(request: Request) -> ChallengeRequest:
+async def read_request(request: Request, model=ChallengeRequest):
     if (
         request.headers.get("content-type", "").partition(";")[0].strip().lower()
         != "application/json"
@@ -132,7 +143,7 @@ async def read_request(request: Request) -> ChallengeRequest:
                 if len(body) + len(chunk) > MAX_BODY:
                     raise Problem(400, "invalid_request")
                 body.extend(chunk)
-        return ChallengeRequest.model_validate_json(body)
+        return model.model_validate_json(body)
     except (ValueError, ClientDisconnect, TimeoutError):
         raise Problem(400, "invalid_request") from None
 
@@ -186,6 +197,25 @@ def create_app(settings: Settings | None = None):
     @api.post("/v1/challenges/swap")
     async def swap(request: Request):
         return await handle(request, True)
+
+    @api.post("/v1/challenges/complete")
+    async def complete(request: Request):
+        try:
+            uid = await authorize(request)
+            payload = await read_request(request, CompletionRequest)
+            service = request.app.state.service
+            if not isinstance(service.store, Supabase):
+                raise Problem(503, "unconfigured")
+            payload.check(service.clock(), uid)
+            result = await service.store.complete(
+                uid, payload.day, payload.challenge_id, payload.photo_path
+            )
+            return JSONResponse(result, headers=HEADERS)
+        except Problem as exc:
+            return error(exc.status, exc.code)
+        except Exception:  # noqa: BLE001 - redact provider failures
+            log.error("Completion processing failed")
+            return error(500, "internal_error")
 
     return api
 

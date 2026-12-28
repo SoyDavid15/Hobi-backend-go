@@ -14,14 +14,16 @@ class Settings:
     production: bool
     port: int
     token: str
-    project: str
+    supabase_url: str
     keys: tuple[str, ...]
     models: tuple[str, ...]
+    publishable_key: str = ""
+    secret_key: str = ""
 
     @classmethod
     def load(cls):
         env = dict(os.environ)
-        hosted = bool(env.get("K_SERVICE") or env.get("WEBSITE_SITE_NAME"))
+        hosted = bool(env.get("WEBSITE_SITE_NAME"))
         mode = env.get("APP_ENV", "local")
         if mode not in ("local", "development", "production"):
             raise RuntimeError("Invalid environment")
@@ -42,19 +44,22 @@ class Settings:
         )
         port = int(env.get("PORT") or (8000 if env.get("WEBSITE_SITE_NAME") else 8787))
         token = "" if production else env.get("LOCAL_TOKEN", "") or ""
-        project = env.get("GOOGLE_CLOUD_PROJECT", "")
+        url = (env.get("SUPABASE_URL") or "").rstrip("/")
+        publishable = env.get("SUPABASE_PUBLISHABLE_KEY") or ""
+        secret = env.get("SUPABASE_SECRET_KEY") or ""
         if not 1 <= port <= 65535 or not models:
             raise RuntimeError("Invalid configuration")
         if production:
             if (
-                not project
+                not re.fullmatch(r"https://[a-z0-9]+\.supabase\.co", url)
                 or not keys
-                or env.get("FIREBASE_AUTH_EMULATOR_HOST")
-                or env.get("FIRESTORE_EMULATOR_HOST")
+                or not publishable.startswith("sb_publishable_")
+                or not secret.startswith("sb_secret_")
+                or any(ch.isspace() for ch in publishable + secret)
             ):
                 raise RuntimeError("Invalid production configuration")
         elif (
             len(token) < 32 or not token.isascii() or any(ch.isspace() for ch in token)
         ):
             raise RuntimeError("Invalid local configuration")
-        return cls(production, port, token, project, keys, models)
+        return cls(production, port, token, url, keys, models, publishable, secret)

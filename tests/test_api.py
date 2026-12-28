@@ -159,28 +159,29 @@ class ApiTests(unittest.TestCase):
         self.post(status=502, recent=[cid])
         self.post()
 
-    def test_firestore_compatibility(self):
+    def test_postgres_state_roundtrip(self):
         challenge = draft().build(DATA["interests"], [])
         state = State(challenge, "previous", "lease", NOW)
         raw = encode_state(state)
-        self.assertEqual(raw["Assignment"]["Challenge"]["ID"], challenge.id)
+        self.assertEqual(raw["challenge"]["id"], challenge.id)
         self.assertEqual(decode_state(raw), state)
-        self.assertEqual(decode_state({}), State())
-        raw["Assignment"]["Challenge"] = {
-            "ID": challenge.id,
-            "Draft": raw["Assignment"]["Challenge"],
-        }
-        self.assertEqual(decode_state(raw), state)
+        self.assertEqual(decode_state(encode_state(State())), State())
 
-    def test_cloud_rejects_local_auth_and_emulators(self):
+    def test_cloud_rejects_local_auth_and_requires_supabase(self):
         with patch.dict(
             os.environ, {"WEBSITE_SITE_NAME": "test", "LOCAL_TOKEN": TOKEN}, clear=True
         ):
             with self.assertRaises(RuntimeError):
                 Settings.load()
-            os.environ.update(GOOGLE_CLOUD_PROJECT="example", NVIDIA_API_KEYS="dummy")
+            os.environ.update(
+                SUPABASE_URL="https://test.supabase.co",
+                SUPABASE_PUBLISHABLE_KEY="sb_publishable_dummy",
+                SUPABASE_SECRET_KEY="sb_secret_dummy",
+                NVIDIA_API_KEYS="dummy",
+            )
             self.assertEqual(Settings.load().token, "")
-            os.environ["FIRESTORE_EMULATOR_HOST"] = "test"
+            self.assertEqual(Settings.load().port, 8000)
+            os.environ["SUPABASE_URL"] = "https://evil.example"
             with self.assertRaises(RuntimeError):
                 Settings.load()
 

@@ -84,3 +84,27 @@ class Draft(StrictModel):
 
 class Challenge(Draft):
     id: Identifier
+
+
+class CompletionRequest(StrictModel):
+    day: str
+    challenge_id: Identifier = Field(alias="challengeId")
+    photo_path: Annotated[
+        str, StringConstraints(pattern=r"^[a-zA-Z0-9_./-]{1,240}$")
+    ] = Field(alias="photoPath")
+
+    def check(self, now: datetime, uid: str):
+        if self.day not in {
+            (now - timedelta(hours=12)).date().isoformat(),
+            now.date().isoformat(),
+            (now + timedelta(hours=14)).date().isoformat(),
+        }:
+            raise Problem(400, "invalid_day")
+        prefix = f"{uid}/{self.day}/{self.challenge_id}/"
+        filename = self.photo_path.removeprefix(prefix)
+        if (
+            not self.photo_path.startswith(prefix)
+            or "/" in filename
+            or filename in ("", ".", "..")
+        ):
+            raise Problem(400, "invalid_request")

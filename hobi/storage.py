@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol, TypeVar
 
+import httpx
+
 from .domain import Challenge, Problem
 
 NO_LEASE = datetime.min.replace(tzinfo=UTC)
@@ -14,6 +16,7 @@ class State:
     replaced: str = ""
     lease: str = ""
     until: datetime = NO_LEASE
+    completed: bool = False
 
 
 T = TypeVar("T")
@@ -39,69 +42,88 @@ class Memory:
 
 
 def decode_state(data: dict) -> State:
-    # Keep the original Go field names, including anonymous embedded Draft fields.
-    assignment = data.get("Assignment") or {}
-    raw = assignment.get("Challenge") or {}
-    challenge = None
-    if raw.get("ID"):
-        fields = raw.get("Draft") or raw
-        challenge = Challenge(
-            id=raw["ID"],
-            **{k: fields[k.capitalize()] for k in Challenge.model_fields if k != "id"},
-        )
+    raw = data.get("challenge")
     return State(
-        challenge,
-        assignment.get("ReplacedID", ""),
-        data.get("Lease", ""),
-        data.get("Until") or NO_LEASE,
+        Challenge.model_validate(raw) if raw else None,
+        data["replaced"],
+        data["lease"],
+        datetime.fromisoformat(data["lease_until"])
+        if data["lease_until"]
+        else NO_LEASE,
+        data["completed"],
     )
 
 
 def encode_state(state: State) -> dict:
-    raw = {}
-    if state.challenge:
-        raw = {
-            ("ID" if k == "id" else k.capitalize()): v
-            for k, v in state.challenge.model_dump().items()
-        }
     return {
-        "Assignment": {"Challenge": raw, "ReplacedID": state.replaced},
-        "Lease": state.lease,
-        "Until": state.until,
+        "challenge": state.challenge.model_dump(mode="json")
+        if state.challenge
+        else None,
+        "replaced": state.replaced,
+        "lease": state.lease,
+        "lease_until": state.until.isoformat() if state.until != NO_LEASE else None,
+        "completed": state.completed,
     }
 
 
-class Firestore:
-    def __init__(self, db):
-        self.db = db
+class Supabase:
+    """PostgREST compare-and-swap; no network/model calls inside the state callback."""
+
+    def __init__(self, client: httpx.AsyncClient, url: str, secret: str):
+        self.client = client
+        self.url = url + "/rest/v1/daily_assignments"
+        self.headers = {"apikey": secret, "Prefer": "return=representation"}
 
     async def update(self, key: str, change: Change[T]) -> T:
-        from google.api_core.exceptions import (
-            Aborted,
-            AlreadyExists,
-            FailedPrecondition,
-            NotFound,
-        )
-
-        # A single document is authoritative. A cache hit needs only one strongly consistent read.
-        # Creation and updates are conditional, so a competing writer forces a re-read.
-        ref = self.db.collection("dailyChallenges").document(key)
+        user, day = key.split("/", 1)
+        filters = {"user_id": f"eq.{user}", "day": f"eq.{day}"}
         for _ in range(4):
-            snapshot = await ref.get(timeout=4)
-            prior = decode_state(snapshot.to_dict()) if snapshot.exists else State()
-            state, result = change(prior)
+            response = await self.client.get(
+                self.url, params=filters, headers=self.headers
+            )
+            response.raise_for_status()
+            rows = response.json()
+            row = rows[0] if rows else None
+            state, result = change(decode_state(row) if row else State())
             if state is None:
                 return result
             data = encode_state(state)
-            try:
-                if snapshot.exists:
-                    version = self.db.write_option(
-                        last_update_time=snapshot.update_time
-                    )
-                    await ref.update(data, option=version, timeout=4)
-                else:
-                    await ref.create(data, timeout=4)
-            except (Aborted, AlreadyExists, FailedPrecondition, NotFound):
-                continue
-            return result
+            if row is None:
+                response = await self.client.post(
+                    self.url,
+                    headers=self.headers,
+                    json={**data, "user_id": user, "day": day, "version": 1},
+                )
+                if (
+                    response.status_code == 409
+                    and response.json().get("code") == "23505"
+                ):
+                    continue
+            else:
+                response = await self.client.patch(
+                    self.url,
+                    headers=self.headers,
+                    params={**filters, "version": f"eq.{row['version']}"},
+                    json={**data, "version": row["version"] + 1},
+                )
+            response.raise_for_status()
+            if response.json():
+                return result
         raise Problem(409, "in_progress")
+
+    async def complete(self, user: str, day: str, challenge_id: str, photo_path: str):
+        response = await self.client.post(
+            self.url.rsplit("/", 1)[0] + "/rpc/complete_hobi_challenge",
+            headers=self.headers,
+            json={
+                "p_user": user,
+                "p_day": day,
+                "p_challenge": challenge_id,
+                "p_photo": photo_path,
+            },
+        )
+        response.raise_for_status()
+        result = response.json()
+        if "error" in result:
+            raise Problem(409, result["error"])
+        return result

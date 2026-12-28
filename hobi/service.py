@@ -2,7 +2,6 @@ import asyncio
 import secrets
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from hashlib import sha256
 from typing import Protocol
 
 from .domain import Challenge, ChallengeRequest, Draft, Problem
@@ -27,12 +26,14 @@ class Daily:
         self, user: str, request: ChallengeRequest, swap: bool
     ) -> Challenge:
         request.check(self.clock(), swap)
-        key = sha256(f"{user}\0{request.day}".encode()).hexdigest()
+        key = f"{user}/{request.day}"
         lease = secrets.token_hex(16)
         previous = request.previous_id or ""
 
         def reserve(state: State):
             current = state.challenge
+            if previous and state.completed:
+                raise Problem(409, "already_completed")
             if previous and previous != state.replaced:
                 if state.replaced:
                     raise Problem(409, "already_swapped")
