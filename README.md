@@ -18,7 +18,7 @@ En Linux y macOS usa `python3.13 -m venv .venv` y `.venv/bin/python` para los co
 2. Genera un valor único para `LOCAL_TOKEN` con `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Usa al menos 32 caracteres.
 3. Configura `NVIDIA_API_KEYS` en el backend. Nunca incluyas claves en el repositorio, la app ni variables públicas de Expo.
 4. Arranca la API con `.\.venv\Scripts\python.exe -m hobi`. Reinicia tras modificar el archivo. Comprueba `http://127.0.0.1:8787/health`.
-5. La app móvil todavía utiliza retos de ejemplo y un perfil local; consulta la guía para integrar la sesión y la URL del backend.
+5. La rama móvil azure-supabase integra la sesión y el backend; consulta AZURE.md para configurar su URL.
 
 El modo local escucha en loopback y utiliza memoria de un solo proceso. Al reiniciar, la API pierde las asignaciones locales. Las fotos y el progreso del teléfono permanecen en el dispositivo.
 

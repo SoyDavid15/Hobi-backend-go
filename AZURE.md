@@ -4,9 +4,9 @@ No se crea una base de datos adicional en Azure. Supabase hospeda PostgreSQL, Au
 
 ## 1. Supabase
 
-1. Crea el proyecto Hobi en https://supabase.com/dashboard (región cercana a la de Azure). Guarda la contraseña de la base de datos de manera privada.
-2. En SQL Editor ejecuta una sola vez el contenido de `supabase/migrations/202612280001_hobi.sql` en ese proyecto. Si ya se aplicó mediante migraciones, no la vuelvas a ejecutar.
-3. En Authentication habilita Email/Password, confirmación de correo y ajusta los límites de solicitudes. Configura las URLs de confirmación/recuperación con el esquema de enlace de la app cuando esté implementado. Antes de producción configura SMTP propio y revisa los límites de Auth.
+1. El proyecto [Hobi](https://supabase.com/dashboard/project/hmhxckfqehoxcdgzqyms) ya está creado, en US East (Ohio). No necesitas otro proyecto.
+2. La migración `supabase/migrations/202612280001_hobi.sql` ya se aplicó en Hobi. No la vuelvas a ejecutar.
+3. Auth tiene correo/contraseña, confirmación obligatoria, mínimo 12 caracteres, cambio seguro de contraseña y retorno autorizado `hobi://cuenta`. Antes de producción configura SMTP propio y revisa los límites de Auth.
 4. En Project Settings → API Keys copia la URL del proyecto, una clave publishable y **una clave secret** para Azure. No uses el valor secret en Expo ni en GitHub.
 5. Verifica RLS activo para las tres tablas y el bucket privado `hobi-photos`. Los clientes solo pueden leer/escribir su perfil, leer su historial y subir/leer sus propios objetos. Solo el servidor registra completados o modifica retos asignados.
 
@@ -21,7 +21,7 @@ No se crea una base de datos adicional en Azure. Supabase hospeda PostgreSQL, Au
 | APP_ENV | production |
 | PORT | 8000 |
 | SCM_DO_BUILD_DURING_DEPLOYMENT | true |
-| SUPABASE_URL | https://TU-REF.supabase.co |
+| SUPABASE_URL | https://hmhxckfqehoxcdgzqyms.supabase.co |
 | SUPABASE_PUBLISHABLE_KEY | sb_publishable_… |
 | SUPABASE_SECRET_KEY | sb_secret_… |
 | NVIDIA_API_KEYS | claves de NVIDIA separadas por comas |
@@ -38,11 +38,11 @@ Abre `https://TU-APP.azurewebsites.net/health`: debe devolver `{"status":"ok"}`.
 Prueba un POST a `/v1/challenges/daily` sin sesión: debe devolver 401. Con una sesión real de un usuario Supabase, usa `Authorization: Bearer <access_token>` y el JSON descrito en README. Repite para verificar que el mismo reto persiste; reinicia la Web App y repite. Esta prueba sí puede consumir cuota NVIDIA.
 Prueba con dos usuarios y comprueba que cada uno recibe su estado y no puede acceder a las fotos/perfil ajenos.
 
-## 4. Contrato móvil (pendiente de conectar en Expo)
+## 4. Conexión móvil
 
-La app actual usa datos de ejemplo y login simulado. Para conectar su versión de producción:
+La rama [azure-supabase del frontend](https://github.com/SoyDavid15/Hobi/tree/azure-supabase) contiene la conexión móvil con Supabase y las pantallas de cuenta. Copia su `.env.example` a `.env.local` e introduce la URL de Azure:
 - `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` y `EXPO_PUBLIC_HOBI_API_URL` son las únicas variables públicas necesarias. No incluyas claves de servidor.
-- Supabase Auth inicia/cierra sesión. Almacena la sesión de manera segura en Android. Envía su access token como Bearer en cada POST a Azure.
+- Supabase Auth inicia/cierra sesión. La app almacena la sesión en SecureStore de Android/iOS. Envía su access token como Bearer en cada POST a Azure.
 - Usa el perfil en `profiles`, y el historial en `challenge_entries`. La API de retos recibe la fecha local, intereses y recientes. El backend mantiene el límite de un cambio diario.
 - Sube la foto a `hobi-photos` con ruta `<uid>/<YYYY-MM-DD>/<challengeId>/<nombre>.jpg` sin sobreescritura. Luego POST a `/v1/challenges/complete` con JSON `{"day":"YYYY-MM-DD","challengeId":"...","photoPath":"uid/YYYY-MM-DD/challengeId/nombre.jpg"}`. Repetir el POST devuelve el registro existente. No se puede cambiar el reto tras completarlo. El servidor verifica la existencia del objeto; no verifica su contenido visual ni que se haya tomado realmente con la cámara.
 - Obtén URLs firmadas de corta duración para mostrar fotos; guarda las rutas, no las URLs temporales. Configura limpieza de objetos huérfanos y eliminación de cuenta antes de publicar al público. Para web, configura CORS explícitamente antes de habilitar Expo web en producción.
