@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta
+import re
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Annotated, Literal
 
@@ -94,12 +95,6 @@ class CompletionRequest(StrictModel):
     ] = Field(alias="photoPath")
 
     def check(self, now: datetime, uid: str):
-        if self.day not in {
-            (now - timedelta(hours=12)).date().isoformat(),
-            now.date().isoformat(),
-            (now + timedelta(hours=14)).date().isoformat(),
-        }:
-            raise Problem(400, "invalid_day")
         prefix = f"{uid}/{self.day}/{self.challenge_id}/"
         filename = self.photo_path.removeprefix(prefix)
         if (
@@ -108,3 +103,22 @@ class CompletionRequest(StrictModel):
             or filename in ("", ".", "..")
         ):
             raise Problem(400, "invalid_request")
+
+        # Offline uploads carry their original local day. The RPC still requires
+        # this account's assignment, challenge ID and stored photo for that day.
+        capture = re.fullmatch(r"([0-9]{13})_(-?[0-9]{1,3})[.]jpg", filename)
+        if capture:
+            millis, offset = map(int, capture.groups())
+            taken = datetime.fromtimestamp(millis / 1000, UTC)
+            if (
+                not -720 <= offset <= 840
+                or taken > now + timedelta(minutes=2)
+                or (taken + timedelta(minutes=offset)).date().isoformat() != self.day
+            ):
+                raise Problem(400, "invalid_day")
+        elif self.day not in {
+            (now - timedelta(hours=12)).date().isoformat(),
+            now.date().isoformat(),
+            (now + timedelta(hours=14)).date().isoformat(),
+        }:
+            raise Problem(400, "invalid_day")

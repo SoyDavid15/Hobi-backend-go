@@ -16,8 +16,8 @@ Da una alternativa sencilla si hace falta un material. Evita riesgos, datos priv
 Título breve, descripción de una frase, lugar corto y duración entera. Escribe tres pasos claros y breves.
 Redacta en segunda persona y en español latinoamericano natural. Comprueba que las acciones sean posibles en casa a cualquier hora.
 Los dos primeros pasos son manuales, sin pantallas ni temporizadores. El resultado debe poder fotografiarse con la cámara simple de Hobi.
-En Fotografía prepara una escena y toma la foto al final. Evita ajustes de cámara, filtros, otras apps o imágenes previas.
-El tercer paso comienza con "Toma una foto de" y especifica qué resultado o detalle fotografiar ahora. Nunca uses la galería.
+En Fotografía prepara una escena. Evita ajustes de cámara, filtros y otras apps.
+El tercer paso comienza con "Añade una foto de" y sugiere un detalle del resultado. No impongas cómo obtener la imagen ni cuándo se tomó.
 Responde solo con un objeto JSON sin Markdown, siguiendo este formato:
 {"hobby":"...","title":"...","description":"...","minutes":10,"place":"...","steps":["...","...","..."]}"""
 
